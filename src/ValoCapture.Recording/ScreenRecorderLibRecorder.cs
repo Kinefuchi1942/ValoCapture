@@ -157,13 +157,21 @@ public sealed class ScreenRecorderLibRecorder : IScreenRecorder
 
         // 再生デバイス（ゲーム音）と録音デバイス（マイク）。指定がない・抜かれている場合は既定のデバイス
         if (_settings.CaptureSystemAudio)
-            options.AudioOptions.AudioSources.Add(IsConnected(_settings.SystemAudioDeviceId, AudioDevices.GetOutputDevices())
+        {
+            var loopback = IsConnected(_settings.SystemAudioDeviceId, AudioDevices.GetOutputDevices())
                 ? new LoopbackAudioSource(_settings.SystemAudioDeviceId)
-                : LoopbackAudioSource.Default);
+                : LoopbackAudioSource.Default;
+            loopback.Volume = (float)_settings.SystemAudioVolume;
+            options.AudioOptions.AudioSources.Add(loopback);
+        }
         if (_settings.CaptureMicrophone)
-            options.AudioOptions.AudioSources.Add(IsConnected(_settings.MicrophoneDeviceId, AudioDevices.GetInputDevices())
+        {
+            var mic = IsConnected(_settings.MicrophoneDeviceId, AudioDevices.GetInputDevices())
                 ? new CaptureAudioSource(_settings.MicrophoneDeviceId)
-                : CaptureAudioSource.Default);
+                : CaptureAudioSource.Default;
+            mic.Volume = (float)_settings.MicrophoneVolume;
+            options.AudioOptions.AudioSources.Add(mic);
+        }
 
         if (_settings.EngineLogPath is { } logPath)
             options.LogOptions = new LogOptions { IsLogEnabled = true, LogFilePath = logPath, LogSeverityLevel = LogLevel.Debug };

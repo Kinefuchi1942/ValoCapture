@@ -112,10 +112,19 @@
                         <ComboBox ItemsSource="{Binding OutputDevices}" SelectedItem="{Binding SelectedOutput}" DisplayMemberPath="Name" />
                         <TextBlock Style="{StaticResource Hint}" Text="このデバイスから流れている音（ゲーム音・ボイスチャットなど）を録画に入れます。" />
 
+                        <TextBlock Text="ゲーム音の音量" Style="{StaticResource Label}" Margin="0,14,0,6" />
+                        <ComboBox ItemsSource="{Binding SystemVolumes}" SelectedItem="{Binding SelectedSystemVolume}" DisplayMemberPath="Name"
+                                  HorizontalAlignment="Left" MinWidth="180" />
+
                         <CheckBox Content="マイクの音を録画に含める" IsChecked="{Binding CaptureMicrophone}" Margin="0,18,0,10" />
                         <TextBlock Text="マイク（入力デバイス）" Style="{StaticResource Label}" />
                         <ComboBox ItemsSource="{Binding InputDevices}" SelectedItem="{Binding SelectedInput}" DisplayMemberPath="Name"
                                   IsEnabled="{Binding CaptureMicrophone}" />
+                        <TextBlock Text="マイクの音量" Style="{StaticResource Label}" Margin="0,14,0,6" />
+                        <ComboBox ItemsSource="{Binding MicrophoneVolumes}" SelectedItem="{Binding SelectedMicrophoneVolume}" DisplayMemberPath="Name"
+                                  HorizontalAlignment="Left" MinWidth="180" IsEnabled="{Binding CaptureMicrophone}" />
+                        <TextBlock Style="{StaticResource Hint}"
+                                   Text="録画に入る音の大きさです（ビューアの再生音量とは別）。上げすぎると大きな音が割れることがあります。次の試合から反映されます。" />
                     </StackPanel>
                 </Border>
 

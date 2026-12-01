@@ -69,6 +69,10 @@ public sealed partial class SettingsViewModel : ObservableObject
         _recordingsRoot = settings.RecordingsRoot;
         _limitStorage = settings.StorageLimitGb > 0;
         _storageLimitGbText = (settings.StorageLimitGb > 0 ? settings.StorageLimitGb : DefaultLimitGb).ToString();
+        SystemVolumes = BuildNumbers(VolumePercents, settings.SystemAudioVolumePercent, VolumeName);
+        _selectedSystemVolume = SystemVolumes.First(o => o.Value == settings.SystemAudioVolumePercent);
+        MicrophoneVolumes = BuildNumbers(VolumePercents, settings.MicrophoneVolumePercent, VolumeName);
+        _selectedMicrophoneVolume = MicrophoneVolumes.First(o => o.Value == settings.MicrophoneVolumePercent);
         DiscordLimits = BuildNumbers([20, 50, 1000], settings.DiscordUploadLimitMb, DiscordLimitName);
         _selectedDiscordLimit = DiscordLimits.First(o => o.Value == settings.DiscordUploadLimitMb);
         UpdateUsage();
@@ -89,6 +93,13 @@ public sealed partial class SettingsViewModel : ObservableObject
     public IReadOnlyList<NumberOption> Framerates { get; }
     public IReadOnlyList<NumberOption> Bitrates { get; }
     public IReadOnlyList<NumberOption> DiscordLimits { get; }
+    public IReadOnlyList<NumberOption> SystemVolumes { get; }
+    public IReadOnlyList<NumberOption> MicrophoneVolumes { get; }
+    [ObservableProperty] private NumberOption _selectedSystemVolume;
+    [ObservableProperty] private NumberOption _selectedMicrophoneVolume;
+
+    private static readonly int[] VolumePercents = [50, 75, 100, 125, 150, 200, 250, 300];
+    private static string VolumeName(int percent) => percent == 100 ? "100%（元の大きさ）" : $"{percent}%";
     [ObservableProperty] private NumberOption _selectedDiscordLimit;
 
     private static string DiscordLimitName(int mb) => mb switch
@@ -169,6 +180,8 @@ public sealed partial class SettingsViewModel : ObservableObject
         settings.OutputDeviceId = SelectedOutput.Id;
         settings.InputDeviceId = SelectedInput.Id;
         settings.CaptureMicrophone = CaptureMicrophone;
+        settings.SystemAudioVolumePercent = SelectedSystemVolume.Value;
+        settings.MicrophoneVolumePercent = SelectedMicrophoneVolume.Value;
         settings.RecordingsRoot = RecordingsRoot;
         settings.StorageLimitGb = LimitStorage ? limitGb : 0;
         settings.DiscordUploadLimitMb = SelectedDiscordLimit.Value;

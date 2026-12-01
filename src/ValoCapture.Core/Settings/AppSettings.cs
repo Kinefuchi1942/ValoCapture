@@ -35,6 +35,10 @@ public sealed class AppSettings
     /// <summary>マイクの録音デバイスの ID。null なら Windows の既定のデバイス。</summary>
     public string? InputDeviceId { get; set; }
 
+    /// <summary>録画に入れるゲーム音・マイクの音量（%）。100 で元の大きさ。</summary>
+    public int SystemAudioVolumePercent { get; set; } = 100;
+    public int MicrophoneVolumePercent { get; set; } = 100;
+
     /// <summary>録画全体の容量の上限（GB）。超えたら古い試合から削除する（ブックマークは残す）。0 なら無制限。</summary>
     public int StorageLimitGb { get; set; }
     public long DefaultOffsetMs { get; set; } = SessionOrchestrator.CalibratedOffsetMs;
@@ -82,6 +86,9 @@ public sealed class AppSettings
         File.WriteAllText(path, JsonSerializer.Serialize(this, JsonOptions));
     }
 
+    /// <summary>音量（%）を倍率にする。手で書き換えた極端な値は 0〜400% に収める。</summary>
+    private static double VolumeScale(int percent) => Math.Clamp(percent, 0, 400) / 100.0;
+
     public RecorderSettings ToRecorderSettings() => new()
     {
         Framerate = Framerate,
@@ -92,5 +99,7 @@ public sealed class AppSettings
         CaptureMicrophone = CaptureMicrophone,
         SystemAudioDeviceId = OutputDeviceId,
         MicrophoneDeviceId = InputDeviceId,
+        SystemAudioVolume = VolumeScale(SystemAudioVolumePercent),
+        MicrophoneVolume = VolumeScale(MicrophoneVolumePercent),
     };
 }

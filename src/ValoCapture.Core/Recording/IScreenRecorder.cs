@@ -33,6 +33,10 @@ public sealed record RecorderSettings
     public string? SystemAudioDeviceId { get; init; }
     /// <summary>マイクの録音デバイスの ID。null または見つからなければ既定のデバイス。</summary>
     public string? MicrophoneDeviceId { get; init; }
+    /// <summary>録画に入れるゲーム音の音量の倍率（1 で元の大きさ。1 より大きいと増幅する）。</summary>
+    public double SystemAudioVolume { get; init; } = 1;
+    /// <summary>録画に入れるマイクの音量の倍率（1 で元の大きさ。1 より大きいと増幅する）。</summary>
+    public double MicrophoneVolume { get; init; } = 1;
     /// <summary>録画エンジン内部のログの出力先（調査用）。null なら出さない。</summary>
     public string? EngineLogPath { get; init; }
 }
