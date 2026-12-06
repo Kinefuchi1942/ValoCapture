@@ -125,11 +125,18 @@ public static class MatchTimelineBuilder
     }
 
     /// <summary>
-    /// ログの戦闘開始の行は、試合詳細から求めたラウンド開始（gameTime の基準 + gameTime − roundTime）より 6.5〜7 秒遅い。
-    /// この差は試合ごとに 0.5 秒ほどばらつくが、1 試合の中では ±0.01 秒で一定。
+    /// ログの戦闘開始の行は、試合詳細から求めたラウンド開始（gameTime の基準 + gameTime − roundTime）より遅れて出る。
+    /// この差は 1 試合の中では ±0.01 秒で一定だが、PC の時計が進んでいくぶん試合ごとに大きく変わる
+    /// （時刻同期の直後は 6.5 秒前後、同期されないまま数日たつと 12.5 秒以上。2026-10-31〜12-05 で 6.3〜12.9 秒）。
+    /// ログの時刻も録画の開始時刻も同じ PC の時計なので、この差を試合ごとに測れば時計のずれも打ち消せる。
+    /// 差の値は決め打ちせず、この範囲の中で多くのラウンドに共通する値を探す。
+    /// ラウンド開始の間隔は 1 分以上あるので、範囲内に別のラウンドの行が入ることはない。
     /// </summary>
-    private const long ExpectedLogLagMs = 6_900;
-    private const long LogMatchWindowMs = 3_000;
+    private const long MinLogLagMs = 0;
+    private const long MaxLogLagMs = 30_000;
+
+    /// <summary>同じ差とみなす幅。1 試合の中の差のばらつき（±0.01 秒）より十分広く、時刻同期で時計が戻る幅（1 秒以上）より狭い。</summary>
+    private const long LagClusterToleranceMs = 200;
 
     /// <summary>
     /// キルフィードの表示はログの戦闘開始の行の時刻 + roundTime より 0.24 秒早い
@@ -150,18 +157,34 @@ public static class MatchTimelineBuilder
         var origin = Origin(root);
         var logs = logRoundStarts.Select(t => t.ToUnixTimeMilliseconds()).ToList();
 
-        // 各ラウンドを、予想される位置にいちばん近いログの行と対応させる
-        var lags = new List<long>();
-        foreach (var (_, start) in RoundStarts(EnumerateKills(root).ToList()))
-        {
-            var expected = origin + start + ExpectedLogLagMs;
-            var nearest = logs.MinBy(l => Math.Abs(l - expected));
-            if (Math.Abs(nearest - expected) <= LogMatchWindowMs) lags.Add(nearest - origin - start);
-        }
-        if (lags.Count == 0) return null;
+        // ラウンドごとに、範囲内にあるログの行との差をすべて候補にする（ラウンドは開始順）
+        var candidates = RoundStarts(EnumerateKills(root).ToList())
+            .OrderBy(r => r.Start)
+            .Select(r => logs.Select(l => l - origin - r.Start).Where(lag => lag is >= MinLogLagMs and <= MaxLogLagMs).ToList())
+            .Where(c => c.Count > 0)
+            .ToList();
+        if (candidates.Count == 0) return null;
 
-        // 取り違えたラウンドがあっても崩れないように中央値を使う
-        lags.Sort();
+        // 候補の差のそれぞれについて、近い差を持つラウンドを集める
+        var clusters = candidates.SelectMany(c => c).Distinct().Select(center =>
+        {
+            var members = candidates
+                .Select((c, index) => (Index: index, Lag: c.MinBy(lag => Math.Abs(lag - center))))
+                .Where(m => Math.Abs(m.Lag - center) <= LagClusterToleranceMs)
+                .ToList();
+            return (First: members[0].Index, Lags: members.Select(m => m.Lag).ToList());
+        }).ToList();
+
+        // 2 ラウンド以上でそろう差のうち、いちばん早いラウンドを含むものを選ぶ。
+        // 試合の途中で時刻同期により時計が戻ると差が 2 つに分かれるが、録画の開始時刻は戻る前の時計で記録しているので前半の差が正しい
+        var needed = Math.Min(2, candidates.Count);
+        var best = clusters
+            .Where(c => c.Lags.Count >= needed)
+            .OrderBy(c => c.First)
+            .ThenByDescending(c => c.Lags.Count)
+            .First();
+
+        var lags = best.Lags.Order().ToList();
         var median = lags.Count % 2 == 1 ? lags[lags.Count / 2] : (lags[lags.Count / 2 - 1] + lags[lags.Count / 2]) / 2;
         return median + LogToKillFeedMs;
     }

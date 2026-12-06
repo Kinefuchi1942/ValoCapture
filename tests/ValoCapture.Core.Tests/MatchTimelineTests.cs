@@ -206,18 +206,46 @@ public class MatchTimelineTests
     [Fact]
     public void EstimateOffsetMs_UsesMedianLagOfLogRoundStarts()
     {
+        // ラウンド開始（40 / 120 / 200 / 300 秒）の 7.03 秒後にログの行。3 ラウンド目だけ 1 秒ずれていて（外れ値として除く）、4 ラウンド目は行がない
+        var logs = new[] { LogAt(47_030), LogAt(127_040), LogAt(208_030), LogAt(10_000_000) };
+
+        Assert.Equal(7_035 + MatchTimelineBuilder.LogToKillFeedMs, MatchTimelineBuilder.EstimateOffsetMs(FourRounds(), logs));
+    }
+
+    private static string FourRounds() => Match(rounds:
+    [
+        new { roundNum = 0, playerStats = new[] { new { kills = new[] { Kill(60_000, 20_000, Me, "x") } } } },
+        new { roundNum = 1, playerStats = new[] { new { kills = new[] { Kill(150_000, 30_000, "x", Me) } } } },
+        new { roundNum = 2, playerStats = new[] { new { kills = new[] { Kill(250_000, 50_000, "x", "y") } } } },
+        new { roundNum = 3, playerStats = new[] { new { kills = new[] { Kill(330_000, 30_000, "y", "x") } } } },
+    ]);
+
+    private static DateTimeOffset LogAt(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(GameStart + ms);
+
+    [Fact]
+    public void EstimateOffsetMs_HandlesLargeLag_WhenClockIsFast()
+    {
+        // PC の時計が 5.7 秒進んでいて、ログの行がラウンド開始（40 / 120 / 200 / 300 秒）の 12.57 秒後に出る（2026-12-05 の試合）
+        var logs = new[] { LogAt(52_570), LogAt(132_575), LogAt(212_572), LogAt(312_578) };
+
+        Assert.Equal(12_573 + MatchTimelineBuilder.LogToKillFeedMs, MatchTimelineBuilder.EstimateOffsetMs(FourRounds(), logs));
+    }
+
+    [Fact]
+    public void EstimateOffsetMs_UsesLagBeforeClockJump()
+    {
+        // 2 ラウンド目のあとで時刻同期により時計が 5.66 秒戻った（2026-11-23 の試合）。後半のほうが多くても前半の差を使う
         var json = Match(rounds:
         [
             new { roundNum = 0, playerStats = new[] { new { kills = new[] { Kill(60_000, 20_000, Me, "x") } } } },
             new { roundNum = 1, playerStats = new[] { new { kills = new[] { Kill(150_000, 30_000, "x", Me) } } } },
             new { roundNum = 2, playerStats = new[] { new { kills = new[] { Kill(250_000, 50_000, "x", "y") } } } },
             new { roundNum = 3, playerStats = new[] { new { kills = new[] { Kill(330_000, 30_000, "y", "x") } } } },
+            new { roundNum = 4, playerStats = new[] { new { kills = new[] { Kill(420_000, 20_000, "y", "x") } } } },
         ]);
-        static DateTimeOffset At(long ms) => DateTimeOffset.FromUnixTimeMilliseconds(GameStart + ms);
-        // ラウンド開始（40 / 120 / 200 / 300 秒）の 7.03 秒後にログの行。3 ラウンド目だけ 1 秒ずれていて、4 ラウンド目は行がない
-        var logs = new[] { At(47_030), At(127_040), At(208_030), At(10_000_000) };
+        var logs = new[] { LogAt(52_500), LogAt(132_510), LogAt(206_850), LogAt(306_840), LogAt(406_860) };
 
-        Assert.Equal(7_040 + MatchTimelineBuilder.LogToKillFeedMs, MatchTimelineBuilder.EstimateOffsetMs(json, logs));
+        Assert.Equal(12_505 + MatchTimelineBuilder.LogToKillFeedMs, MatchTimelineBuilder.EstimateOffsetMs(json, logs));
     }
 
     [Fact]
