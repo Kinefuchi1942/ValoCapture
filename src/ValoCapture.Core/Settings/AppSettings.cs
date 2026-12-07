@@ -53,6 +53,10 @@ public sealed class AppSettings
     public bool LeftPaneCollapsed { get; set; }
     public bool RightPaneCollapsed { get; set; }
 
+    /// <summary>ビューアのウィンドウの位置と大きさ（最大化しているときは元に戻したときの位置）。null なら画面に合わせて決める。</summary>
+    public WindowBounds? WindowBounds { get; set; }
+    public bool WindowMaximized { get; set; }
+
     /// <summary>起動時と 1 日 1 回、新しいバージョンを確認してダウンロードしておくか（適用はユーザーの操作で行う）。</summary>
     public bool CheckForUpdates { get; set; } = true;
 

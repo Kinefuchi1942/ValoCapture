@@ -5,6 +5,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using ValoCapture.App.ViewModels;
+using ValoCapture.Core.Settings;
 
 namespace ValoCapture.App;
 
@@ -36,6 +37,22 @@ public partial class MainWindow : Window
     private WindowStyle _restoreStyle;
     private ResizeMode _restoreResize;
 
+    // 最小化する前の状態（最小化から戻すときと、位置を保存するときに使う）
+    private WindowState _stateBeforeMinimize = WindowState.Normal;
+
+    // 左右のペインの幅とすき間
+    private const double LeftPaneWidth = 236;
+    private const double RightPaneWidth = 272;
+    private const double PaneGap = 16;
+
+    // 右のペインを出すと中央がこれより狭くなるときは、右のペインを自動で折りたたむ。
+    // 操作行（再生・速度・音量・時刻補正）が 1 行に収まる幅の目安。フル HD で表示スケール 150% だと折りたたむ
+    private const double MinCenterWidthWithRightPane = 880;
+
+    // ウィンドウが狭くて右のペインを自動で折りたたむ状態か。狭いあいだに利用者が開いたときは _showRightWhileNarrow
+    private bool _isNarrow;
+    private bool _showRightWhileNarrow;
+
     public MainWindow(MainViewModel vm)
     {
         InitializeComponent();
@@ -51,6 +68,65 @@ public partial class MainWindow : Window
         OpenSelectedVideo();
     }
 
+    /// <summary>
+    /// 表示する前に、保存した位置と大きさを画面に収めて復元する。保存がない・使えないときは既定の大きさを作業領域の中央に置き、
+    /// 作業領域に余裕がなければ（フル HD で表示スケールが大きいときなど）最大化する。
+    /// </summary>
+    public void RestorePlacement(WindowBounds? saved, bool maximized)
+    {
+        var restored = saved is null ? null : WindowLayout.Restore(saved, GetWorkAreas(), MinWidth, MinHeight);
+        WindowBounds bounds;
+        if (restored is not null) bounds = restored;
+        else
+        {
+            var area = SystemParameters.WorkArea;
+            (bounds, maximized) = WindowLayout.Initial(new WindowBounds(area.Left, area.Top, area.Width, area.Height), Width, Height);
+        }
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        Left = bounds.Left;
+        Top = bounds.Top;
+        Width = bounds.Width;
+        Height = bounds.Height;
+        // 位置を決めてから最大化すると、その位置のモニターで最大化される
+        WindowState = _stateBeforeMinimize = maximized ? WindowState.Maximized : WindowState.Normal;
+    }
+
+    /// <summary>保存する位置と大きさ（最大化・全画面のときは元に戻したときの位置）。一度も表示していなければ null。</summary>
+    public (WindowBounds Bounds, bool Maximized)? GetPlacement()
+    {
+        var rect = RestoreBounds;
+        if (rect.IsEmpty || rect.Width <= 0 || rect.Height <= 0) return null;
+        var state = _isFullscreen ? _restoreState : WindowState == WindowState.Minimized ? _stateBeforeMinimize : WindowState;
+        var maximized = state == WindowState.Maximized;
+        return (new WindowBounds(rect.Left, rect.Top, rect.Width, rect.Height), maximized);
+    }
+
+    protected override void OnStateChanged(EventArgs e)
+    {
+        base.OnStateChanged(e);
+        if (WindowState != WindowState.Minimized && !_isFullscreen) _stateBeforeMinimize = WindowState;
+    }
+
+    /// <summary>最小化していれば、最小化する前の状態（最大化など）に戻す。</summary>
+    public void RestoreFromMinimized()
+    {
+        if (WindowState == WindowState.Minimized) WindowState = _isFullscreen ? WindowState.Maximized : _stateBeforeMinimize;
+    }
+
+    /// <summary>各モニターの作業領域（WPF の論理単位）。</summary>
+    private static List<WindowBounds> GetWorkAreas()
+    {
+        // WinForms の Screen は物理ピクセルなので、メインモニターの作業領域どうしの比で論理単位に直す
+        // （このアプリはシステム DPI 対応なので、全モニターで同じ比になる）
+        var primary = System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea;
+        var wpfArea = SystemParameters.WorkArea;
+        var scale = primary is { Width: > 0 } p && wpfArea.Width > 0 ? p.Width / wpfArea.Width : 1;
+        return System.Windows.Forms.Screen.AllScreens
+            .Select(s => s.WorkingArea)
+            .Select(r => new WindowBounds(r.Left / scale, r.Top / scale, r.Width / scale, r.Height / scale))
+            .ToList();
+    }
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(MainViewModel.SelectedSession)) OpenSelectedVideo();
@@ -59,21 +135,85 @@ public partial class MainWindow : Window
     }
 
     private void OnToggleLeftPane(object sender, RoutedEventArgs e) => _vm.IsLeftPaneCollapsed = !_vm.IsLeftPaneCollapsed;
-    private void OnToggleRightPane(object sender, RoutedEventArgs e) => _vm.IsRightPaneCollapsed = !_vm.IsRightPaneCollapsed;
 
-    /// <summary>左右のペインの表示と列の幅を、全画面かどうかと折りたたみの状態に合わせる。</summary>
+    // 狭いときに開閉しても、保存する折りたたみの設定は変えない（広くしたときは設定どおりに戻す）
+    private void OnToggleRightPane(object sender, RoutedEventArgs e)
+    {
+        if (RightPanel.Visibility == Visibility.Visible)
+        {
+            if (_isNarrow) { _showRightWhileNarrow = false; ApplyPaneLayout(); }
+            else _vm.IsRightPaneCollapsed = true;
+        }
+        else
+        {
+            if (_isNarrow) _showRightWhileNarrow = true;
+            if (_vm.IsRightPaneCollapsed) _vm.IsRightPaneCollapsed = false;
+            else ApplyPaneLayout();
+        }
+    }
+
+    private void OnRootSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) ApplyPaneLayout();
+    }
+
+    /// <summary>左右のペインの表示と列の幅を、全画面かどうか・折りたたみの状態・ウィンドウの幅に合わせる。</summary>
     private void ApplyPaneLayout()
     {
         var showLeft = !_isFullscreen && !_vm.IsLeftPaneCollapsed;
-        var showRight = !_isFullscreen && !_vm.IsRightPaneCollapsed;
+        // 全画面のあいだは幅が変わっても判定し直さない（戻したときに元の状態にする）
+        if (!_isFullscreen && Root.ActualWidth > 0)
+        {
+            var center = Root.ActualWidth - (showLeft ? LeftPaneWidth + PaneGap : 0) - (RightPaneWidth + PaneGap);
+            _isNarrow = center < MinCenterWidthWithRightPane;
+            if (!_isNarrow) _showRightWhileNarrow = false;
+        }
+        var showRight = !_isFullscreen && !_vm.IsRightPaneCollapsed && (!_isNarrow || _showRightWhileNarrow);
         LeftPanel.Visibility = showLeft ? Visibility.Visible : Visibility.Collapsed;
         RightPanel.Visibility = showRight ? Visibility.Visible : Visibility.Collapsed;
-        LeftColumn.Width = new GridLength(showLeft ? 236 : 0);
-        RightColumn.Width = new GridLength(showRight ? 272 : 0);
-        LeftGap.Width = new GridLength(showLeft ? 16 : 0);
-        RightGap.Width = new GridLength(showRight ? 16 : 0);
+        LeftColumn.Width = new GridLength(showLeft ? LeftPaneWidth : 0);
+        RightColumn.Width = new GridLength(showRight ? RightPaneWidth : 0);
+        LeftGap.Width = new GridLength(showLeft ? PaneGap : 0);
+        RightGap.Width = new GridLength(showRight ? PaneGap : 0);
         LeftPaneButton.ToolTip = _vm.IsLeftPaneCollapsed ? "試合一覧を表示" : "試合一覧を折りたたむ";
-        RightPaneButton.ToolTip = _vm.IsRightPaneCollapsed ? "イベントを表示" : "イベントを折りたたむ";
+        RightPaneButton.ToolTip = showRight ? "イベントを折りたたむ"
+            : _isNarrow && !_vm.IsRightPaneCollapsed ? "イベントを表示（ウィンドウが狭いので折りたたんでいます）"
+            : "イベントを表示";
+    }
+
+    private void OnControlsSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged) ApplyControlsLayout();
+    }
+
+    /// <summary>
+    /// 操作行が 1 行に収まらないときは「時刻補正」の文字を隠し、それでも収まらなければ右側（音量・全画面・時刻補正）を 2 段目に回す。
+    /// </summary>
+    private void ApplyControlsLayout()
+    {
+        var width = Controls.ActualWidth;
+        if (width <= 0) return;
+
+        OffsetLabel.Visibility = Visibility.Visible;
+        var fits = ControlsFitInOneRow(width);
+        if (!fits)
+        {
+            OffsetLabel.Visibility = Visibility.Collapsed;
+            fits = ControlsFitInOneRow(width);
+        }
+        Grid.SetRow(SideControls, fits ? 0 : 1);
+        Grid.SetColumn(SideControls, fits ? 1 : 0);
+        Grid.SetColumnSpan(SideControls, fits ? 1 : 2);
+        SideControls.Margin = fits ? new Thickness(12, 0, 0, 0) : new Thickness(0, 8, 0, 0);
+    }
+
+    private bool ControlsFitInOneRow(double width)
+    {
+        // 列の幅に縛られない本来の幅を測る（このあとのレイアウトで列の幅に合わせて測り直される）
+        var unbounded = new Size(double.PositiveInfinity, double.PositiveInfinity);
+        PlaybackControls.Measure(unbounded);
+        SideControls.Measure(unbounded);
+        return PlaybackControls.DesiredSize.Width + 12 + SideControls.DesiredSize.Width <= width;
     }
 
     /// <summary>中央を動画とスタッツで切り替え、右の列もイベント一覧とラウンドの詳細で切り替える。</summary>

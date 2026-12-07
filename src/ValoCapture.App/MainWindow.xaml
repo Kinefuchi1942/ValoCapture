@@ -7,7 +7,7 @@
         xmlns:controls="clr-namespace:ValoCapture.App.Controls"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance vm:MainViewModel}"
-        Title="ValoCapture" Width="1520" Height="800" MinWidth="1100" MinHeight="600" Icon="Assets/app.ico"
+        Title="ValoCapture" Width="1520" Height="800" MinWidth="1000" MinHeight="600" Icon="Assets/app.ico"
         Background="{StaticResource Ground}" Foreground="{StaticResource Text}"
         FontFamily="{StaticResource UiFont}" FontSize="14"
         UseLayoutRounding="True" TextOptions.TextFormattingMode="Display"
@@ -285,7 +285,7 @@
     </Window.Resources>
 
     <Grid>
-    <Grid x:Name="Root" Margin="16">
+    <Grid x:Name="Root" Margin="16" SizeChanged="OnRootSizeChanged">
         <Grid.ColumnDefinitions>
             <ColumnDefinition x:Name="LeftColumn" Width="236" />
             <ColumnDefinition x:Name="LeftGap" Width="16" />
@@ -637,61 +637,74 @@
                 </StackPanel>
             </Border>
 
-            <!-- 操作 -->
-            <DockPanel x:Name="Controls" Grid.Row="3" Margin="0,12,0,0" LastChildFill="False">
-                <Button Click="OnPreviousEvent" ToolTip="前のイベント (P)">
-                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE892;" />
-                </Button>
-                <Button x:Name="PlayButton" Style="{StaticResource PrimaryButton}" Margin="6,0" Click="OnPlayPause" ToolTip="再生 / 一時停止 (Space)">
-                    <TextBlock x:Name="PlayGlyph" Style="{StaticResource Glyph}" Text="&#xE768;" />
-                </Button>
-                <Button Click="OnNextEvent" ToolTip="次のイベント (N)">
-                    <TextBlock Style="{StaticResource Glyph}" Text="&#xE893;" />
-                </Button>
-                <TextBlock VerticalAlignment="Center" Margin="14,0,10,0" FontSize="18" Style="{StaticResource Num}">
-                    <Run x:Name="PositionRun" Text="00:00" />
-                    <Run x:Name="TotalRun" Text="/ 00:00" Foreground="{StaticResource Dim}" />
-                </TextBlock>
-                <Border Background="{StaticResource Field}" BorderBrush="{StaticResource Rule}" BorderThickness="1" CornerRadius="9" Padding="3"
-                        VerticalAlignment="Center">
-                    <StackPanel x:Name="SpeedGroup" Orientation="Horizontal">
-                        <RadioButton Style="{StaticResource SegmentItem}" GroupName="Speed" Content="0.25x" Tag="0.25" Checked="OnSpeedChecked" />
-                        <RadioButton Style="{StaticResource SegmentItem}" GroupName="Speed" Content="0.5x" Tag="0.5" Checked="OnSpeedChecked" />
-                        <RadioButton Style="{StaticResource SegmentItem}" GroupName="Speed" Content="1x" Tag="1" Checked="OnSpeedChecked" IsChecked="True" />
-                        <RadioButton Style="{StaticResource SegmentItem}" GroupName="Speed" Content="2x" Tag="2" Checked="OnSpeedChecked" />
-                    </StackPanel>
-                </Border>
-
-                <!-- 右寄せ：時刻補正・全画面・音量 -->
-                <Button DockPanel.Dock="Right" Command="{Binding AdjustOffsetCommand}" CommandParameter="100" ToolTip="イベントを 0.1 秒後ろへ">
-                    <TextBlock Text="＋" />
-                </Button>
-                <TextBlock DockPanel.Dock="Right" Text="{Binding OffsetText}" Style="{StaticResource Num}" FontSize="15"
-                           MinWidth="60" TextAlignment="Center" VerticalAlignment="Center" />
-                <Button DockPanel.Dock="Right" Command="{Binding AdjustOffsetCommand}" CommandParameter="-100" ToolTip="イベントを 0.1 秒前へ">
-                    <TextBlock Text="−" />
-                </Button>
-                <TextBlock DockPanel.Dock="Right" Text="時刻補正" Foreground="{StaticResource Dim}" FontSize="12" VerticalAlignment="Center" Margin="18,0,8,0"
-                           ToolTip="イベントの位置が動画とずれているときに調整します" />
-                <Button x:Name="FullscreenButton" DockPanel.Dock="Right" Click="OnToggleFullscreen" ToolTip="全画面 (F)" Margin="10,0,0,0">
-                    <TextBlock x:Name="FullscreenGlyph" Style="{StaticResource Glyph}" Text="&#xE740;" />
-                </Button>
-                <Slider DockPanel.Dock="Right" Style="{StaticResource VolumeSlider}" Width="90" Value="{Binding Volume}" VerticalAlignment="Center"
-                        ToolTip="音量 (↑↓)" Margin="6,0,0,0" />
-                <Button DockPanel.Dock="Right" Command="{Binding ToggleMuteCommand}" ToolTip="ミュート (M)">
-                    <TextBlock Text="&#xE767;">
-                        <TextBlock.Style>
-                            <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding IsMuted}" Value="True">
-                                        <Setter Property="Text" Value="&#xE74F;" />
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </TextBlock.Style>
+            <!-- 操作：幅が足りないときは「時刻補正」の文字を隠し、それでも足りなければ右側を 2 段目に回す（ApplyControlsLayout） -->
+            <Grid x:Name="Controls" Grid.Row="3" Margin="0,12,0,0" SizeChanged="OnControlsSizeChanged">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
+                <StackPanel x:Name="PlaybackControls" Orientation="Horizontal">
+                    <Button Click="OnPreviousEvent" ToolTip="前のイベント (P)">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE892;" />
+                    </Button>
+                    <Button x:Name="PlayButton" Style="{StaticResource PrimaryButton}" Margin="6,0" Click="OnPlayPause" ToolTip="再生 / 一時停止 (Space)">
+                        <TextBlock x:Name="PlayGlyph" Style="{StaticResource Glyph}" Text="&#xE768;" />
+                    </Button>
+                    <Button Click="OnNextEvent" ToolTip="次のイベント (N)">
+                        <TextBlock Style="{StaticResource Glyph}" Text="&#xE893;" />
+                    </Button>
+                    <TextBlock VerticalAlignment="Center" Margin="14,0,10,0" FontSize="18" Style="{StaticResource Num}">
+                        <Run x:Name="PositionRun" Text="00:00" />
+                        <Run x:Name="TotalRun" Text="/ 00:00" Foreground="{StaticResource Dim}" />
                     </TextBlock>
-                </Button>
-            </DockPanel>
+                    <Border Background="{StaticResource Field}" BorderBrush="{StaticResource Rule}" BorderThickness="1" CornerRadius="9" Padding="3"
+                            VerticalAlignment="Center">
+                        <StackPanel x:Name="SpeedGroup" Orientation="Horizontal">
+                            <RadioButton Style="{StaticResource SegmentItem}" GroupName="Speed" Content="0.25x" Tag="0.25" Checked="OnSpeedChecked" />
+                            <RadioButton Style="{StaticResource SegmentItem}" GroupName="Speed" Content="0.5x" Tag="0.5" Checked="OnSpeedChecked" />
+                            <RadioButton Style="{StaticResource SegmentItem}" GroupName="Speed" Content="1x" Tag="1" Checked="OnSpeedChecked" IsChecked="True" />
+                            <RadioButton Style="{StaticResource SegmentItem}" GroupName="Speed" Content="2x" Tag="2" Checked="OnSpeedChecked" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <!-- 右寄せ：音量・全画面・時刻補正 -->
+                <StackPanel x:Name="SideControls" Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="12,0,0,0">
+                    <Button Command="{Binding ToggleMuteCommand}" ToolTip="ミュート (M)">
+                        <TextBlock Text="&#xE767;">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource Glyph}">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsMuted}" Value="True">
+                                            <Setter Property="Text" Value="&#xE74F;" />
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
+                    </Button>
+                    <Slider Style="{StaticResource VolumeSlider}" Width="90" Value="{Binding Volume}" VerticalAlignment="Center"
+                            ToolTip="音量 (↑↓)" Margin="6,0,0,0" />
+                    <Button x:Name="FullscreenButton" Click="OnToggleFullscreen" ToolTip="全画面 (F)" Margin="10,0,0,0">
+                        <TextBlock x:Name="FullscreenGlyph" Style="{StaticResource Glyph}" Text="&#xE740;" />
+                    </Button>
+                    <TextBlock x:Name="OffsetLabel" Text="時刻補正" Foreground="{StaticResource Dim}" FontSize="12" VerticalAlignment="Center" Margin="18,0,8,0"
+                               ToolTip="イベントの位置が動画とずれているときに調整します" />
+                    <Button Command="{Binding AdjustOffsetCommand}" CommandParameter="-100" ToolTip="イベントを 0.1 秒前へ">
+                        <TextBlock Text="−" />
+                    </Button>
+                    <TextBlock Text="{Binding OffsetText}" Style="{StaticResource Num}" FontSize="15"
+                               MinWidth="60" TextAlignment="Center" VerticalAlignment="Center"
+                               ToolTip="時刻補正：イベントの位置が動画とずれているときに調整します" />
+                    <Button Command="{Binding AdjustOffsetCommand}" CommandParameter="100" ToolTip="イベントを 0.1 秒後ろへ">
+                        <TextBlock Text="＋" />
+                    </Button>
+                </StackPanel>
+            </Grid>
 
             <!-- スタッツ（動画・タイムライン・操作の代わりに出す） -->
             <Grid x:Name="StatsPanel" Grid.Row="1" Grid.RowSpan="3" Visibility="Collapsed">

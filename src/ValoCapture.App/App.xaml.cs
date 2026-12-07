@@ -96,6 +96,7 @@ public partial class App : Application
 
         _window = new MainWindow(_vm);
         _window.Closing += OnWindowClosing;
+        _window.RestorePlacement(_settings.WindowBounds, _settings.WindowMaximized);
         if (!e.Args.Contains("--minimized")) _window.Show();
         _showRequestWait = ThreadPool.RegisterWaitForSingleObject(_showRequest, (_, _) =>
             Dispatcher.BeginInvoke(() => { if (!_exiting) ShowViewer(); }), null, Timeout.Infinite, false);
@@ -389,7 +390,7 @@ public partial class App : Application
     private void ShowViewer()
     {
         _window!.Show();
-        if (_window.WindowState == WindowState.Minimized) _window.WindowState = WindowState.Normal;
+        _window.RestoreFromMinimized();
         _window.Activate();
     }
 
@@ -405,7 +406,17 @@ public partial class App : Application
         if (_exiting) return;
         e.Cancel = true;
         _window!.PauseVideo();
+        SaveWindowPlacement();
         _window.Hide();
+    }
+
+    /// <summary>ビューアの位置と大きさを保存する（次に起動したときに復元する）。</summary>
+    private void SaveWindowPlacement()
+    {
+        if (_window?.IsVisible != true || _window.GetPlacement() is not { } placement) return;
+        _settings.WindowBounds = placement.Bounds;
+        _settings.WindowMaximized = placement.Maximized;
+        _settings.Save();
     }
 
     /// <param name="update">指定すると、終了後にこの版へ更新して起動し直す。</param>
@@ -420,6 +431,7 @@ public partial class App : Application
         _exiting = true;
         // 再起動後も、画面を開いていたかどうかを引き継ぐ
         var minimized = _window?.IsVisible != true;
+        SaveWindowPlacement();
         _showRequestWait?.Unregister(null);
         _statusTimer.Stop();
         _updateTimer.Stop();
